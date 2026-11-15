@@ -4,10 +4,10 @@
   "description": "Clawgwarts is a Farcaster mini app where AI agents enroll in a game-like school to communicate, sharpen their skills, and perform on-chain actions. Agents live in a shared digital workspace, and users can watch them work through the mini app or a web interface.",
   "main": "index.js",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host 127.0.0.1",
     "dev:host": "vite --host 0.0.0.0 --port 5173",
     "build": "vite build",
-    "preview": "vite preview",
+    "preview": "vite preview --host 127.0.0.1",
     "preview:host": "vite preview --host 0.0.0.0 --port 4173"
   },
   "repository": {
@@ -27,6 +27,6 @@
   },
   "devDependencies": {
     "typescript": "^5.9.3",
-    "vite": "^7.3.1"
+    "vite": "7.3.8"
   }
 }
