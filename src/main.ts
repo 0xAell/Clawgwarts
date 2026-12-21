@@ -29,6 +29,28 @@ const activeAgents = byId<HTMLUListElement>("active-agents");
 const chainQueue = byId<HTMLUListElement>("chain-queue");
 const eventFeed = byId<HTMLUListElement>("event-feed");
 
+const follow = byId<HTMLSelectElement>("follow");
+const back = byId<HTMLButtonElement>("return-player");
+const caption = byId<HTMLElement>("focus-caption");
+follow.addEventListener("keydown", event => { if (event.key !== "Escape") event.stopPropagation(); });
+follow.addEventListener("change", () => {
+  prototypeBus.follow(follow.value);
+  follow.blur();
+});
+back.addEventListener("click", () => prototypeBus.follow(""));
+
+function renderCamera(snapshot: PrototypeSnapshot) {
+  if (follow.disabled) {
+    const order = [...snapshot.agents].sort((a, b) => a.id.localeCompare(b.id));
+    for (const agent of order) follow.add(new Option(agent.name + " · " + agent.house, agent.id));
+    follow.disabled = false;
+  }
+  const { mode, caption: text } = snapshot.camera;
+  if (document.activeElement !== follow && follow.value !== mode) follow.value = mode;
+  back.disabled = !mode;
+  if (caption.textContent !== text) caption.textContent = text;
+}
+
 function renderHouseScores(houses: HouseSnapshot[]): void {
   houseScores.innerHTML = houses
     .map((house) => {
@@ -86,6 +108,8 @@ function addFeedEntry(entry: LogEntry): void {
 }
 
 function renderSnapshot(snapshot: PrototypeSnapshot): void {
+  runtimeStatus.dataset.simTime = String(snapshot.generatedAt);
+  renderCamera(snapshot);
   renderHouseScores(snapshot.houses);
   renderAgents(snapshot.agents);
   renderChain(snapshot.chain);
@@ -110,6 +134,12 @@ async function bootstrap(): Promise<void> {
   try {
     const [{ default: Phaser }, { default: AcademyScene }] = await Promise.all([import("phaser"), import("./game/AcademyScene")]);
 
+    const requested = new URLSearchParams(location.search).get("seed");
+    const seed = requested && /^[a-zA-Z0-9_.-]{1,48}$/.test(requested) ? requested : Date.now().toString(36);
+    const repeat = byId<HTMLAnchorElement>("repeat-semester");
+    repeat.href = "?seed=" + seed;
+    repeat.title = "Restart from seed " + seed;
+    const portrait = window.matchMedia("(max-width: 620px)");
     const config: Phaser.Types.Core.GameConfig = {
       type: Phaser.AUTO,
       parent: "app",
@@ -122,13 +152,14 @@ async function bootstrap(): Promise<void> {
       scale: {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,
-        width: 1280,
-        height: 720
+        width: portrait.matches ? 580 : 1280,
+        height: portrait.matches ? 556 : 720
       },
-      scene: [new AcademyScene()]
+      scene: [new AcademyScene(seed)]
     };
 
-    new Phaser.Game(config);
+    const game = new Phaser.Game(config);
+    portrait.addEventListener("change", () => game.scale.setGameSize(portrait.matches ? 580 : 1280, portrait.matches ? 556 : 720));
     runtimeStatus.textContent = "Runtime live";
   } catch (error) {
     runtimeStatus.textContent = "Boot failed";

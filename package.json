@@ -5,6 +5,8 @@
   "main": "index.js",
   "scripts": {
     "replay:jillclimb": "node tools/jillclimb/replay.mjs",
+    "test": "tsc --noEmit && node --test tests/*.mjs",
+    "test:jillclimb": "node tools/jillclimb/replay.mjs && node tools/jillclimb/direct.mjs",
     "dev": "vite --host 127.0.0.1",
     "dev:host": "vite --host 0.0.0.0 --port 5173",
     "build": "vite build",

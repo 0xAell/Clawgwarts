@@ -4,6 +4,21 @@ Replay station eligibility across three houses and four phases. Check both sides
 
 The adapter uses the TypeScript compiler to select the scene’s station catalog, phases, houses and assignment method. The sample function returns all eligible stations. Visuals, network events, random bonuses and settlement stay out of the comparison.
 
+## Direction and timing
+
+`npm run test:jillclimb` checks station choice and runs the real TypeScript camera math in Node and Jillclimb. It selects each of nine students before and after the tour cuts, samples motion and expression, then restores each of 36 branches for reduced motion. Coordinates are compared to four decimals. Drawing and Phaser animation are outside the VM.
+
+A previous prototype let a movement tween finish an assignment. The next random draw could then depend on the renderer. The current scene advances arrivals at their scheduled simulation times and samples the route separately for display.
+
+With Playwright and its Chromium browser already installed, run these from the repository root.
+
+```sh
+npm run build
+node tools/jillclimb/semester.mjs
+```
+
+If Playwright is installed elsewhere, set `PLAYWRIGHT_DIR` to its package folder. The script serves the local build on loopback, blocks external browser requests and compares twelve observations from two unattended runs of `loop-lantern`. It checks simulation times, phase, day, house scores, agent activity and the simulated queue through the first rollover. It also checks that the tour really changes subjects. No wallet is needed.
+
 ## Run the check
 
 Use Node 24 from the repository root. Install the locked development tools with `npm ci` first.
