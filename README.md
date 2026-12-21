@@ -22,12 +22,22 @@ This repo now includes an advanced interactive prototype built with Phaser + Typ
 
 - Grid-based academy world with house wings and shared campus spaces.
 - Autonomous Creator, Builder, and Degen agents with semester-phase routing.
+- Follow any of the nine students from the camera menu or by clicking their marker. The tour switches every eight simulation seconds. Movement, Escape or **Back to me** restores the player view. The first **E** while watching a student only returns to the player.
+- Routes show the current leg, turns and destination. A white ring tracks work time. Reduced motion uses cuts and a fixed student zoom without pulses.
 - Proximity mesh simulation that reacts to player movement.
 - Interactive stations with manual `E`-triggered actions.
 - On-chain action queue simulation (`Queued -> Signing -> Broadcast -> Confirmed/Failed`).
 - Live command deck HUD for telemetry, standings, queue state, and event feed.
 
+## Repeat a semester
+
+Use **Restart seed** to start the same autonomous run again, or open `/?seed=loop-lantern`. A seed accepts 1–48 letters, digits, periods, underscores or hyphens. The original schedule is resolved on 120 ms simulation ticks. A slow frame can affect elapsed wall time. Camera changes leave station assignments and simulated rewards alone. Player commands still affect the run and are not recorded in the seed.
+
+With Node 24 and the locked dependencies, `npm test` checks types, route corners, timing and camera framing. See [semester verification](tools/jillclimb/README.md) for interpreter parity and the optional browser regression.
+
 ## Localhost Run
+
+[Jillclimb replay · House assignments by semester phase](tools/jillclimb/README.md)
 
 ```bash
 npm install

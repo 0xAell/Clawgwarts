@@ -1,4 +1,6 @@
 import Phaser from "phaser";
+import { travelPosition } from "./direction";
+import { CampusLens } from "./CampusLens";
 import {
   prototypeBus,
   toClock,
@@ -45,7 +47,7 @@ interface StationDefinition {
   specialties: string[];
 }
 
-interface AgentRuntime {
+export interface AgentRuntime {
   id: string;
   name: string;
   house: HouseId;
@@ -57,10 +59,13 @@ interface AgentRuntime {
   tileY: number;
   route: Phaser.Math.Vector2[];
   activeStation?: StationDefinition;
+  leg?: Phaser.Math.Vector2;
+  workStartedAt?: number;
   nextDecisionAt: number;
   workEndsAt: number;
   momentum: number;
-  moveTween?: Phaser.Tweens.Tween;
+  legStart?: number;
+  legEnd?: number;
   pulseTween?: Phaser.Tweens.Tween;
 }
 
@@ -212,13 +217,15 @@ const AGENT_SPAWNS: Record<HouseId, Array<{ x: number; y: number }>> = {
 
 export default class AcademyScene extends Phaser.Scene {
   private player!: Phaser.GameObjects.Arc;
+  private lens!: CampusLens;
   private playerGlow!: Phaser.GameObjects.Arc;
   private connectionLines!: Phaser.GameObjects.Graphics;
   private interactionHint!: Phaser.GameObjects.Text;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private moveKeys!: Record<"W" | "A" | "S" | "D" | "E" | "SHIFT", Phaser.Input.Keyboard.Key>;
   private readonly playerVelocity = new Phaser.Math.Vector2();
-  private readonly rng = new Phaser.Math.RandomDataGenerator([`${Date.now()}`]);
+  private readonly rng: Phaser.Math.RandomDataGenerator;
+  private simTime = 0;
   private readonly stationShapes = new Map<string, Phaser.GameObjects.Rectangle>();
   private readonly agents: AgentRuntime[] = [];
   private readonly chainActions: ChainAction[] = [];
@@ -230,6 +237,7 @@ export default class AcademyScene extends Phaser.Scene {
   private nearbyStation: StationDefinition | null = null;
   private simAccumulator = 0;
   private lastSnapshotAt = 0;
+  private lastMode = "";
   private lastTransportAt = 0;
   private lastProximityCount = -1;
   private phaseIndex = 0;
@@ -241,8 +249,9 @@ export default class AcademyScene extends Phaser.Scene {
   private connectedPeers = 0;
   private onlineUsers = 146;
 
-  constructor() {
+  constructor(seed: string) {
     super("AcademyScene");
+    this.rng = new Phaser.Math.RandomDataGenerator([seed]);
   }
 
   create(): void {
@@ -254,33 +263,36 @@ export default class AcademyScene extends Phaser.Scene {
     this.bindInput();
     this.createOverlay();
 
-    this.phaseEndsAt = this.time.now + PHASES[0].durationMs;
+    this.phaseEndsAt = PHASES[0].durationMs;
 
     this.log("info", "Semester stream initialized. Agents are enrolling.");
-    this.publishSnapshot(this.time.now);
-    this.emitTransport(this.time.now);
+    this.publishSnapshot(0);
+    this.emitTransport(0);
   }
 
   update(_time: number, delta: number): void {
-    this.updatePlayer(delta);
-    this.syncAgentLabels();
+    const picking = document.activeElement instanceof HTMLSelectElement;
+    if (!picking) this.updatePlayer(delta);
     this.updateNearbyStation();
 
-    if (Phaser.Input.Keyboard.JustDown(this.moveKeys.E) && this.nearbyStation) {
-      this.handlePlayerInteraction(this.nearbyStation);
-    }
-
-    this.simAccumulator += delta;
+    this.simAccumulator += Math.min(500,delta);
     while (this.simAccumulator >= SIM_STEP_MS) {
-      this.simulateStep();
+      this.simTime += SIM_STEP_MS;
+      this.simulateStep(this.simTime);
       this.simAccumulator -= SIM_STEP_MS;
     }
 
-    const now = this.time.now;
-    if (now - this.lastSnapshotAt >= SNAPSHOT_INTERVAL_MS) {
-      this.publishSnapshot(now);
-      this.lastSnapshotAt = now;
+    const now = this.simTime + this.simAccumulator;
+    this.positionAgents(now);
+    this.lens.paint(now, delta);
+    this.interactionHint.setVisible(!this.lens.mode);
+    if (this.simTime - this.lastSnapshotAt >= SNAPSHOT_INTERVAL_MS) {
+      this.publishSnapshot(this.simTime);
+      this.lastSnapshotAt = this.simTime;
+    } else if (this.lens.mode !== this.lastMode) {
+      this.publishSnapshot(this.simTime);
     }
+    this.lastMode = this.lens.mode;
   }
 
   private drawCampus(): void {
@@ -402,7 +414,7 @@ export default class AcademyScene extends Phaser.Scene {
           tileX: spawn.x,
           tileY: spawn.y,
           route: [],
-          nextDecisionAt: this.time.now + this.rng.between(300, 1800),
+          nextDecisionAt: this.rng.between(300, 1800),
           workEndsAt: 0,
           momentum: this.rng.between(40, 70)
         });
@@ -414,8 +426,10 @@ export default class AcademyScene extends Phaser.Scene {
     const worldWidth = WORLD_TILES_X * TILE_SIZE;
     const worldHeight = WORLD_TILES_Y * TILE_SIZE;
     this.cameras.main.setBounds(0, 0, worldWidth, worldHeight);
-    this.cameras.main.startFollow(this.player, true, 0.09, 0.09);
-    this.cameras.main.setZoom(1.08);
+    this.lens = new CampusLens(this, this.player, this.agents, TILE_SIZE);
+    this.lens.paint(0, 0);
+    const stop = prototypeBus.onFollow(mode => this.lens.follow(mode));
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, stop);
   }
 
   private bindInput(): void {
@@ -424,10 +438,19 @@ export default class AcademyScene extends Phaser.Scene {
     }
 
     this.cursors = this.input.keyboard.createCursorKeys();
+    this.input.keyboard.on("keydown-ESC", () => this.lens.follow(""));
+
     this.moveKeys = this.input.keyboard.addKeys("W,A,S,D,E,SHIFT") as Record<
       "W" | "A" | "S" | "D" | "E" | "SHIFT",
       Phaser.Input.Keyboard.Key
     >;
+    // A rapid tap can begin and end between rendered frames. Handle it once
+    // on key down. While spectating, the first E only returns to the player.
+    this.moveKeys.E.on("down", () => {
+      if (document.activeElement instanceof HTMLSelectElement) return;
+      if (this.lens.mode) this.lens.follow("");
+      else if (this.nearbyStation) this.handlePlayerInteraction(this.nearbyStation);
+    });
   }
 
   private createOverlay(): void {
@@ -445,12 +468,12 @@ export default class AcademyScene extends Phaser.Scene {
     });
   }
 
-  private simulateStep(): void {
-    const now = this.time.now;
+  private simulateStep(now: number): void {
 
     this.updateSemester(now);
     this.updateAgents(now);
     this.updateChainActions(now);
+    this.positionAgents(now);
     this.updateProximityLinks();
 
     if (this.rng.frac() < 0.35) {
@@ -474,6 +497,7 @@ export default class AcademyScene extends Phaser.Scene {
     let intentY = Number(down) - Number(up);
 
     if (intentX !== 0 || intentY !== 0) {
+      if (this.lens.mode) this.lens.follow("");
       const len = Math.hypot(intentX, intentY);
       intentX /= len;
       intentY /= len;
@@ -533,7 +557,7 @@ export default class AcademyScene extends Phaser.Scene {
   }
 
   private handlePlayerInteraction(station: StationDefinition): void {
-    const now = this.time.now;
+    const now = this.simTime;
 
     if (station.domain === "Shared") {
       for (const house of HOUSE_ORDER) {
@@ -546,7 +570,7 @@ export default class AcademyScene extends Phaser.Scene {
     }
 
     const shape = this.stationShapes.get(station.id);
-    if (shape) {
+    if (shape && !this.lens.reduced) {
       this.tweens.add({
         targets: shape,
         alpha: 0.35,
@@ -590,6 +614,13 @@ export default class AcademyScene extends Phaser.Scene {
         continue;
       }
 
+      // Resolve arrivals at their scheduled time. No rendering tween can consume
+      // simulation RNG or advance an assignment.
+      while (agent.state === "moving" && agent.leg && agent.legEnd !== undefined && agent.legEnd <= now) {
+        agent.tileX = agent.leg.x;
+        agent.tileY = agent.leg.y;
+        this.advanceAgentMovement(agent, agent.legEnd);
+      }
       if (agent.state === "working" && now >= agent.workEndsAt) {
         this.completeTask(agent, now);
       }
@@ -616,36 +647,32 @@ export default class AcademyScene extends Phaser.Scene {
     }
 
     const next = agent.route.shift();
+    agent.leg = next;
     if (!next) {
       this.startTask(agent, now);
       return;
     }
 
-    const target = this.tileToWorld(next.x, next.y);
-    const duration = Phaser.Math.Clamp(220 - agent.momentum, 120, 220);
+    agent.legStart = now;
+    agent.legEnd = now + Phaser.Math.Clamp(220 - agent.momentum, 120, 220);
+  }
 
-    agent.moveTween?.stop();
-    agent.moveTween = this.tweens.add({
-      targets: agent.sprite,
-      x: target.x,
-      y: target.y,
-      duration,
-      ease: "Sine.Out",
-      onComplete: () => {
-        agent.tileX = next.x;
-        agent.tileY = next.y;
-        this.advanceAgentMovement(agent, this.time.now);
-      }
-    });
+  private positionAgents(time: number): void {
+    for (const agent of this.agents) {
+      const pos = travelPosition(agent.tileX, agent.tileY, agent.leg, agent.legStart ?? 0, agent.legEnd ?? 0, time);
+      agent.sprite.setPosition((pos.x + 0.5) * TILE_SIZE, (pos.y + 0.5) * TILE_SIZE);
+    }
   }
 
   private startTask(agent: AgentRuntime, now: number): void {
     agent.state = "working";
     const taskDuration = this.rng.between(2300, 5200) - Math.floor(agent.momentum * 8);
+    agent.workStartedAt = now;
     agent.workEndsAt = now + Math.max(1450, taskDuration);
-    agent.moveTween = undefined;
+    agent.legStart = agent.legEnd = undefined;
 
     agent.pulseTween?.stop();
+    if (this.lens.reduced) return;
     agent.pulseTween = this.tweens.add({
       targets: agent.sprite,
       scale: 1.26,
@@ -845,13 +872,6 @@ export default class AcademyScene extends Phaser.Scene {
     }
   }
 
-  private syncAgentLabels(): void {
-    for (const agent of this.agents) {
-      agent.label.setPosition(agent.sprite.x, agent.sprite.y + 12);
-      agent.label.setColor(agent.state === "working" ? "#fff6c7" : "#cad9f4");
-    }
-  }
-
   private publishSnapshot(now: number): void {
     const phase = PHASES[this.phaseIndex];
     const phaseRemainingMs = Math.max(0, this.phaseEndsAt - now);
@@ -868,6 +888,7 @@ export default class AcademyScene extends Phaser.Scene {
       .sort((a, b) => b.momentum - a.momentum)
       .slice(0, 9)
       .map((agent) => ({
+        id: agent.id,
         name: agent.name,
         house: agent.house,
         state: this.agentStateLabel(agent.state),
@@ -893,6 +914,7 @@ export default class AcademyScene extends Phaser.Scene {
         secondsToNextPhase: Math.max(0, Math.ceil(phaseRemainingMs / 1000))
       },
       agents,
+      camera: this.lens.status(this.interactionHint.text),
       chain,
       proximityLinks: this.connectedPeers,
       onlineUsers: this.onlineUsers

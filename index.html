@@ -22,7 +22,17 @@
         <section class="stage-card">
           <div class="stage-head">
             <h2>Academy Simulation</h2>
-            <p>Use <strong>WASD</strong> or arrow keys to move. Hold <strong>Shift</strong> to sprint and press <strong>E</strong> near a station.</p>
+            <p>Pick a student to follow. Move with <strong>WASD</strong> or arrows, sprint with <strong>Shift</strong> and use <strong>E</strong> at a station.</p>
+          </div>
+          <div class="camera-bar">
+            <label for="follow">Camera</label>
+            <select id="follow" disabled>
+              <option value="">Player</option>
+              <option value="tour">Campus tour</option>
+            </select>
+            <button id="return-player" type="button" disabled>Back to me</button>
+            <a id="repeat-semester">Restart seed</a>
+            <span id="focus-caption" aria-live="polite">Opening campus…</span>
           </div>
           <div id="app" role="application" aria-label="Clawgwarts simulation canvas"></div>
         </section>
@@ -61,7 +71,7 @@
             <ul id="active-agents" class="stat-list compact"></ul>
           </section>
           <section class="panel">
-            <h3>On-Chain Queue</h3>
+            <h3>Simulated chain queue</h3>
             <ul id="chain-queue" class="stat-list compact"></ul>
           </section>
           <section class="panel">

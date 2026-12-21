@@ -17,6 +17,7 @@ export interface SemesterSnapshot {
 }
 
 export interface AgentSnapshot {
+  id: string;
   name: string;
   house: HouseId;
   state: AgentStateLabel;
@@ -37,6 +38,7 @@ export interface PrototypeSnapshot {
   houses: HouseSnapshot[];
   semester: SemesterSnapshot;
   agents: AgentSnapshot[];
+  camera: { mode: string; subject: string; caption: string };
   chain: ChainSnapshot[];
   proximityLinks: number;
   onlineUsers: number;
@@ -71,6 +73,14 @@ class PrototypeBus {
 
     this.target.addEventListener(eventName, wrapped);
     return () => this.target.removeEventListener(eventName, wrapped);
+  }
+
+  follow(mode: string): void {
+    this.emit("follow", mode);
+  }
+
+  onFollow(listener: Listener<string>): () => void {
+    return this.on("follow", listener);
   }
 
   emitSnapshot(payload: PrototypeSnapshot): void {
