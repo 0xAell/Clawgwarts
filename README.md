@@ -29,6 +29,8 @@ This repo now includes an advanced interactive prototype built with Phaser + Typ
 
 ## Localhost Run
 
+[Jillclimb replay · House assignments by semester phase](tools/jillclimb/README.md)
+
 ```bash
 npm install
 npm run dev:host
