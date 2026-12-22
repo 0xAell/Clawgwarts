@@ -10,6 +10,13 @@ import {
   type HouseSnapshot,
   type PrototypeSnapshot
 } from "./prototypeBus";
+import {
+  computeChainAward,
+  computeHouseInfluence,
+  computeOverlayTransform,
+  isTerminalChainStatus,
+  trimChainActions
+} from "./hudState";
 
 const TILE_SIZE = 32;
 const WORLD_TILES_X = 56;
@@ -431,17 +438,25 @@ export default class AcademyScene extends Phaser.Scene {
   }
 
   private createOverlay(): void {
+    const initialLayout = computeOverlayTransform(this.scale.width, this.scale.height, this.cameras.main.zoom);
     this.interactionHint = this.add
-      .text(18, this.scale.height - 26, "Move near a station to trigger actions.", {
+      .text(initialLayout.x, initialLayout.y, "Move near a station to trigger actions.", {
         fontFamily: "'IBM Plex Mono', monospace",
         fontSize: "13px",
         color: "#c7dcff"
       })
       .setScrollFactor(0)
+      .setScale(initialLayout.scale)
       .setDepth(50);
 
-    this.scale.on("resize", (gameSize: Phaser.Structs.Size) => {
-      this.interactionHint.setY(gameSize.height - 26);
+    const syncOverlay = (gameSize: Phaser.Structs.Size): void => {
+      const layout = computeOverlayTransform(gameSize.width, gameSize.height, this.cameras.main.zoom);
+      this.interactionHint.setPosition(layout.x, layout.y).setScale(layout.scale);
+    };
+
+    this.scale.on("resize", syncOverlay);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off("resize", syncOverlay);
     });
   }
 
@@ -524,6 +539,9 @@ export default class AcademyScene extends Phaser.Scene {
       shape.setFillStyle(station.color, active ? 0.58 : 0.28);
       shape.setStrokeStyle(active ? 3 : 2, station.color, active ? 1 : 0.65);
     }
+
+    const overlay = computeOverlayTransform(this.scale.width, this.scale.height, this.cameras.main.zoom);
+    this.interactionHint.setPosition(overlay.x, overlay.y).setScale(overlay.scale);
 
     if (this.nearbyStation) {
       this.interactionHint.setText(`[E] Interact with ${this.nearbyStation.label}`);
@@ -667,7 +685,7 @@ export default class AcademyScene extends Phaser.Scene {
     const reward = baseReward + this.rng.between(1, 4) + phaseBonus;
 
     this.houseScores[agent.house].points += reward;
-    this.houseScores[agent.house].influence = Number((this.houseScores[agent.house].points / (18 + this.semesterDay * 3)).toFixed(2));
+    this.houseScores[agent.house].influence = computeHouseInfluence(this.houseScores[agent.house].points, this.semesterDay);
     agent.momentum = Phaser.Math.Clamp(agent.momentum + this.rng.between(2, 8), 25, 100);
 
     if (station && this.rng.frac() <= station.chainChance) {
@@ -758,14 +776,12 @@ export default class AcademyScene extends Phaser.Scene {
       reward
     });
 
-    if (this.chainActions.length > 14) {
-      this.chainActions.length = 14;
-    }
+    trimChainActions(this.chainActions, 14);
   }
 
   private updateChainActions(now: number): void {
     for (const action of this.chainActions) {
-      if (now < action.nextAt) {
+      if (isTerminalChainStatus(action.status) || now < action.nextAt) {
         continue;
       }
 
@@ -785,20 +801,20 @@ export default class AcademyScene extends Phaser.Scene {
         const successRate = action.actor === "You" ? 0.93 : 0.84;
         const success = this.rng.frac() <= successRate;
         action.status = success ? "Confirmed" : "Failed";
-        action.nextAt = now + 2600;
+        action.nextAt = now;
         action.expiresAt = now + 4200;
 
         if (success) {
           this.chainHead += 1;
+          const award = computeChainAward(action.reward, action.house !== null, HOUSE_ORDER.length);
           if (action.house) {
-            this.houseScores[action.house].points += action.reward;
+            this.houseScores[action.house].points += award.perHouse;
           } else {
-            const split = Math.max(1, Math.floor(action.reward / HOUSE_ORDER.length));
             for (const house of HOUSE_ORDER) {
-              this.houseScores[house].points += split;
+              this.houseScores[house].points += award.perHouse;
             }
           }
-          this.log("success", `${action.label} confirmed on-chain (+${action.reward}).`);
+          this.log("success", `${action.label} confirmed on-chain (+${award.totalAwarded}).`);
         } else {
           this.log("warn", `${action.label} reverted after mempool conflict.`);
         }
@@ -806,12 +822,11 @@ export default class AcademyScene extends Phaser.Scene {
     }
 
     for (const house of HOUSE_ORDER) {
-      this.houseScores[house].influence = Number((this.houseScores[house].points / (18 + this.semesterDay * 3)).toFixed(2));
+      this.houseScores[house].influence = computeHouseInfluence(this.houseScores[house].points, this.semesterDay);
     }
 
     const retained = this.chainActions.filter((action) => {
-      const terminal = action.status === "Confirmed" || action.status === "Failed";
-      return !(terminal && now >= action.expiresAt);
+      return !(isTerminalChainStatus(action.status) && now >= action.expiresAt);
     });
 
     this.chainActions.length = 0;
@@ -857,12 +872,17 @@ export default class AcademyScene extends Phaser.Scene {
     const phaseRemainingMs = Math.max(0, this.phaseEndsAt - now);
     const progress = Phaser.Math.Clamp(1 - phaseRemainingMs / phase.durationMs, 0, 1);
 
-    const houses: HouseSnapshot[] = HOUSE_ORDER.map((house) => ({
-      house,
-      points: this.houseScores[house].points,
-      activeAgents: this.agents.filter((agent) => agent.house === house && agent.state !== "idle").length,
-      influence: this.houseScores[house].influence
-    }));
+    const houses: HouseSnapshot[] = HOUSE_ORDER.map((house) => {
+      const points = this.houseScores[house].points;
+      const influence = computeHouseInfluence(points, this.semesterDay);
+      this.houseScores[house].influence = influence;
+      return {
+        house,
+        points,
+        activeAgents: this.agents.filter((agent) => agent.house === house && agent.state !== "idle").length,
+        influence
+      };
+    });
 
     const agents: AgentSnapshot[] = [...this.agents]
       .sort((a, b) => b.momentum - a.momentum)

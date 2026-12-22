@@ -1,4 +1,5 @@
 import "./style.css";
+import { escapeHtml, formatErrorMessage } from "./game/hudState";
 import {
   prototypeBus,
   type AgentSnapshot,
@@ -33,7 +34,7 @@ function renderHouseScores(houses: HouseSnapshot[]): void {
   houseScores.innerHTML = houses
     .map((house) => {
       return `<li>
-        <span class="key">${house.house}</span>
+        <span class="key">${escapeHtml(house.house)}</span>
         <span class="value">${house.points} pts</span>
         <span class="meta">${house.activeAgents} active / influence ${house.influence.toFixed(2)}</span>
       </li>`;
@@ -45,9 +46,9 @@ function renderAgents(agents: AgentSnapshot[]): void {
   activeAgents.innerHTML = agents
     .map((agent) => {
       return `<li>
-        <span class="key">${agent.name} <em>${agent.house}</em></span>
-        <span class="value">${agent.state}</span>
-        <span class="meta">${agent.focus} • momentum ${agent.momentum}</span>
+        <span class="key">${escapeHtml(agent.name)} <em>${escapeHtml(agent.house)}</em></span>
+        <span class="value">${escapeHtml(agent.state)}</span>
+        <span class="meta">${escapeHtml(agent.focus)} • momentum ${agent.momentum}</span>
       </li>`;
     })
     .join("");
@@ -62,9 +63,9 @@ function renderChain(chain: ChainSnapshot[]): void {
   chainQueue.innerHTML = chain
     .map((action) => {
       return `<li>
-        <span class="key">${action.actor} • ${action.status}</span>
-        <span class="value">${action.id}</span>
-        <span class="meta">${action.label} • eta ${action.etaSeconds}s</span>
+        <span class="key">${escapeHtml(action.actor)} • ${escapeHtml(action.status)}</span>
+        <span class="value">${escapeHtml(action.id)}</span>
+        <span class="meta">${escapeHtml(action.label)} • eta ${action.etaSeconds}s</span>
       </li>`;
     })
     .join("");
@@ -73,7 +74,7 @@ function renderChain(chain: ChainSnapshot[]): void {
 function addFeedEntry(entry: LogEntry): void {
   const li = document.createElement("li");
   li.className = `level-${entry.level}`;
-  li.innerHTML = `<span class="time">${entry.timestamp}</span><span class="msg">${entry.message}</span>`;
+  li.innerHTML = `<span class="time">${escapeHtml(entry.timestamp)}</span><span class="msg">${escapeHtml(entry.message)}</span>`;
   eventFeed.prepend(li);
 
   while (eventFeed.children.length > 20) {
@@ -135,7 +136,7 @@ async function bootstrap(): Promise<void> {
     addFeedEntry({
       id: -1,
       level: "warn",
-      message: `Boot error: ${(error as Error).message}`,
+      message: `Boot error: ${formatErrorMessage(error)}`,
       timestamp: new Date().toLocaleTimeString()
     });
     throw error;
