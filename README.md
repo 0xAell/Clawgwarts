@@ -47,10 +47,8 @@ Open `http://localhost:4173`.
 
 ## GitHub Pages Deploy
 
-The repo includes `.github/workflows/deploy-pages.yml` to deploy on pushes to `main`.
+The workflow in `.github/workflows/deploy-pages.yml` builds on pushes to `main`. When Pages is off, it skips the artifact upload and deployment.
 
-1. Push to `main`.
-2. In GitHub repo settings, enable Pages and select **GitHub Actions** as source.
-3. Wait for the `Deploy Pages` workflow to finish.
+To publish, first select **GitHub Actions** as the Pages source in repository settings. Then push to `main` or manually run **Deploy Pages** on `main`.
 
 The Vite base path is auto-set to `/Clawgwarts/` during GitHub Actions builds.
